@@ -67,4 +67,103 @@ matching tractable later.
 % New entries go below this line, in reverse-chronological or chapter order
 % as the project grows.
 
+\section{VS Code Basics}
+
+\subsection{Command Palette}
+\texttt{Ctrl+Shift+P} opens the Command Palette --- the entry point to
+almost every VS Code feature (cloning repos, opening settings, running
+extension commands, etc.). Type keywords to search rather than hunting
+through menus.
+
+\subsection{Workspace Trust / Restricted Mode}
+VS Code opens unfamiliar folders in a safety-limited "Restricted Mode" by
+default, disabling some functionality until you explicitly trust the
+folder (\texttt{Workspaces: Manage Workspace Trust} in the Command Palette,
+or the banner prompt). Safe to trust folders you created/control yourself.
+
+\subsection{Key chords}
+Some shortcuts require two keys in sequence (a "chord"), e.g. \texttt{Ctrl+K}
+then \texttt{Ctrl+O}. If VS Code seems stuck waiting for a second key,
+press \texttt{Escape} to cancel it. Keyboard layout affects which physical
+key maps to a given shortcut (e.g. backtick vs.\ \texttt{ñ} on Spanish
+layouts).
+
+\subsection{settings.json}
+User settings live in a single JSON file (\texttt{Preferences: Open User
+Settings (JSON)}). It must be valid JSON: one outer \texttt{\{\}} object,
+commas between entries, no duplicate top-level objects. An invalid file is
+silently ignored rather than erroring loudly --- always double check
+structure after edits.
+
+\section{Git Fundamentals}
+
+\subsection{The core model}
+\begin{center}
+\begin{tabular}{ll}
+Working directory & files as they currently exist on disk \\
+Staging area (index) & changes chosen to go into the \emph{next} commit \\
+Commit & a permanent local snapshot, with a message \\
+Remote & a hosted copy of the repo (e.g.\ GitHub) \\
+\end{tabular}
+\end{center}
+
+Flow: edit files $\rightarrow$ \texttt{git add} (stage) $\rightarrow$
+\texttt{git commit} (save snapshot locally) $\rightarrow$ \texttt{git push}
+(upload to remote). Each step is deliberate; nothing propagates
+automatically between them.
+
+\subsection{Key commands learned}
+\begin{itemize}
+    \item \texttt{git status} --- show what's changed, staged, or untracked.
+    \item \texttt{git add <file>} --- stage specific files (preferred over
+        \texttt{git add .}, which stages everything indiscriminately ---
+        being explicit is a professional habit worth building early).
+    \item \texttt{git commit -m "message"} --- commit staged changes with a
+        message in the imperative mood (e.g.\ \emph{"Add X"}, not
+        \emph{"Added X"} or \emph{"stuff"}).
+    \item \texttt{git push} --- upload local commits to GitHub.
+\end{itemize}
+
+\subsection{.gitignore}
+A file listing patterns Git should never track (e.g.\ \texttt{build/},
+\texttt{*.aux}, \texttt{*.log}). Prevents committing regeneratable build
+artifacts, keeping repo history clean. Does \emph{not} delete or hide
+files locally --- only affects what Git tracks/pushes.
+
+\subsection{LF vs.\ CRLF line endings}
+Unix/Mac use \texttt{LF} for line endings, Windows uses \texttt{CRLF}.
+Git on Windows may warn about converting between them --- harmless for
+plain text files; can be standardized later via a \texttt{.gitattributes}
+file if collaborating across platforms.
+
+\section{LaTeX Toolchain on Windows}
+
+\subsection{MiKTeX and pdflatex}
+MiKTeX is a LaTeX distribution (the actual compiler) for Windows;
+\texttt{pdflatex} is the command that compiles a \texttt{.tex} file into a
+PDF. Check availability with \texttt{pdflatex --version} in a terminal.
+
+\subsection{LaTeX Workshop extension}
+A VS Code extension providing an in-editor build button and a live,
+Overleaf-style PDF preview pane, avoiding the need for a separate PDF
+viewer or an external service.
+
+\subsection{latexmk vs.\ plain pdflatex}
+The default build tool, \texttt{latexmk}, is a Perl script and needs Perl
+installed. An alternative is configuring a custom recipe that calls
+\texttt{pdflatex} directly, avoiding the Perl dependency --- reasonable
+when a document doesn't need \texttt{latexmk}'s extra features (like
+auto-detecting multiple compile passes for bibliographies).
+
+\subsection{Redirecting build output}
+Two settings are needed together to keep build artifacts out of the repo
+root:
+\begin{itemize}
+    \item \texttt{latex-workshop.latex.outDir} --- tells the extension
+        where output should go.
+    \item \texttt{-output-directory=\%OUTDIR\%} as a \texttt{pdflatex} CLI
+        argument --- tells the compiler itself where to write output.
+\end{itemize}
+Both are required; setting only one leaves files in the root.
+
 \end{document}
