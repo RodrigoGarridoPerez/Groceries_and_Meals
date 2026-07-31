@@ -1,0 +1,9 @@
+# LaTeX build artifacts
+build/
+*.aux
+*.log
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+*.out
+*.toc

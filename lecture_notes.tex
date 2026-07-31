@@ -1,0 +1,70 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+
+\lstset{
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    frame=single,
+    backgroundcolor=\color{gray!10},
+    keywordstyle=\color{blue}\bfseries,
+    commentstyle=\color{green!50!black},
+}
+
+\title{Groceries \& Meals Project --- Lecture Notes}
+\author{Self-taught course log}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+
+\section{Introduction}
+This document collects short, reviewable explanations of concepts learned
+while building the Groceries \& Meals project. Each entry is meant to be a
+quick refresher, not a full tutorial --- if a concept needs re-learning in
+depth, look it up separately.
+
+\section{SQL Basics}
+
+\subsection{CREATE TABLE syntax}
+The basic structure for defining a new table in SQL:
+
+\begin{lstlisting}[language=SQL]
+CREATE TABLE ingredients (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    base_unit TEXT NOT NULL,
+    density_g_per_ml REAL
+);
+\end{lstlisting}
+
+\textbf{Key vocabulary:}
+\begin{itemize}
+    \item \textbf{TABLE}: a collection of rows, like a spreadsheet tab.
+    \item \textbf{Column types}: \texttt{INTEGER} (whole numbers),
+        \texttt{TEXT} (strings), \texttt{REAL} (decimal numbers).
+    \item \textbf{PRIMARY KEY}: uniquely identifies each row; SQLite
+        auto-increments this if not specified manually.
+    \item \textbf{NOT NULL}: this field is required, cannot be left empty.
+    \item \textbf{UNIQUE}: no two rows may share the same value in this column.
+    \item \textbf{NULL}: SQL's representation of "empty/unknown" --- the
+        default when a column has no \texttt{NOT NULL} constraint and no
+        value is given.
+\end{itemize}
+
+\textbf{Design rationale --- why a separate ingredients table?}
+Recipes and pantry stock need to refer to the \emph{same} underlying
+ingredient concept (e.g. "flour") even though they may express quantities
+in different units (cups vs. grams). Normalizing ingredients into their own
+table with a canonical \texttt{base\_unit} lets every other table point to
+one source of truth, which is what makes unit conversion and ingredient
+matching tractable later.
+
+% New entries go below this line, in reverse-chronological or chapter order
+% as the project grows.
+
+\end{document}
