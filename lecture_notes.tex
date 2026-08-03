@@ -6,12 +6,12 @@
 \usepackage{hyperref}
 
 \lstset{
-    basicstyle=\ttfamily\small,
-    breaklines=true,
-    frame=single,
-    backgroundcolor=\color{gray!10},
-    keywordstyle=\color{blue}\bfseries,
-    commentstyle=\color{green!50!black},
+basicstyle=\ttfamily\small,
+breaklines=true,
+frame=single,
+backgroundcolor=\color{gray!10},
+keywordstyle=\color{blue}\bfseries,
+commentstyle=\color{green!50!black},
 }
 
 \title{Groceries \& Meals Project --- Lecture Notes}
@@ -23,6 +23,7 @@
 \tableofcontents
 
 \section{Introduction}
+
 This document collects short, reviewable explanations of concepts learned
 while building the Groceries \& Meals project. Each entry is meant to be a
 quick refresher, not a full tutorial --- if a concept needs re-learning in
@@ -31,6 +32,7 @@ depth, look it up separately.
 \section{SQL Basics}
 
 \subsection{CREATE TABLE syntax}
+
 The basic structure for defining a new table in SQL:
 
 \begin{lstlisting}[language=SQL]
@@ -44,19 +46,20 @@ CREATE TABLE ingredients (
 
 \textbf{Key vocabulary:}
 \begin{itemize}
-    \item \textbf{TABLE}: a collection of rows, like a spreadsheet tab.
-    \item \textbf{Column types}: \texttt{INTEGER} (whole numbers),
-        \texttt{TEXT} (strings), \texttt{REAL} (decimal numbers).
-    \item \textbf{PRIMARY KEY}: uniquely identifies each row; SQLite
-        auto-increments this if not specified manually.
-    \item \textbf{NOT NULL}: this field is required, cannot be left empty.
-    \item \textbf{UNIQUE}: no two rows may share the same value in this column.
-    \item \textbf{NULL}: SQL's representation of "empty/unknown" --- the
-        default when a column has no \texttt{NOT NULL} constraint and no
-        value is given.
+\item \textbf{TABLE}: a collection of rows, like a spreadsheet tab.
+\item \textbf{Column types}: \texttt{INTEGER} (whole numbers),
+\texttt{TEXT} (strings), \texttt{REAL} (decimal numbers).
+\item \textbf{PRIMARY KEY}: uniquely identifies each row; SQLite
+auto-increments this if not specified manually.
+\item \textbf{NOT NULL}: this field is required, cannot be left empty.
+\item \textbf{UNIQUE}: no two rows may share the same value in this column.
+\item \textbf{NULL}: SQL's representation of "empty/unknown" --- the
+default when a column has no \texttt{NOT NULL} constraint and no
+value is given.
 \end{itemize}
 
 \textbf{Design rationale --- why a separate ingredients table?}
+
 Recipes and pantry stock need to refer to the \emph{same} underlying
 ingredient concept (e.g. "flour") even though they may express quantities
 in different units (cups vs. grams). Normalizing ingredients into their own
@@ -64,24 +67,188 @@ table with a canonical \texttt{base\_unit} lets every other table point to
 one source of truth, which is what makes unit conversion and ingredient
 matching tractable later.
 
+\subsection{Normalization}
+
+A core relational-database principle: store each fact in exactly one
+place, and derive everything else from it rather than duplicating it.
+Example from this project: ingredient macros (calories, protein, fiber,
+etc.) live on \texttt{ingredients}, not on \texttt{recipes}. A recipe's
+total macros --- and the breakdown of how much of each macro comes from
+which ingredient --- are \emph{computed} from the ingredient data plus
+quantities used, rather than manually entered and duplicated per recipe.
+This avoids having to hunt down and fix every recipe if a single
+ingredient's data is later corrected.
+
+\subsection{Junction (linking) tables and many-to-many relationships}
+
+A single row/column can only hold one value, so a table like
+\texttt{recipes} cannot directly store "a list of ingredients with
+quantities" as a column. The standard relational solution is a
+\textbf{junction table}: a separate table whose only job is to connect
+two other tables, with one row per pairing.
+
+\begin{lstlisting}[language=SQL]
+CREATE TABLE recipe_ingredients (
+    id INTEGER PRIMARY KEY,
+    recipe_id INTEGER NOT NULL,
+    ingredient_id INTEGER NOT NULL,
+    quantity REAL NOT NULL,
+    unit TEXT NOT NULL,
+    is_main INTEGER NOT NULL DEFAULT 1,
+    notes TEXT,
+    FOREIGN KEY (recipe_id) REFERENCES recipes(id),
+    FOREIGN KEY (ingredient_id) REFERENCES ingredients(id)
+);
+\end{lstlisting}
+
+Each row means "recipe X uses quantity Y of ingredient Z." A recipe with
+8 ingredients simply has 8 rows here. This pattern is how relational
+databases model \textbf{many-to-many} relationships (one recipe has many
+ingredients; one ingredient appears in many recipes). Note that
+\texttt{unit} here is the unit as used in that particular recipe (e.g.\
+``cups''), which may differ from the ingredient's own \texttt{base\_unit}
+--- both are needed since converting between them (using
+\texttt{density\_g\_per\_ml}) is a separate step done later in code.
+Attributes that describe an ingredient's \emph{role in a specific recipe}
+(e.g.\ \texttt{is\_main}, or \texttt{notes} distinguishing "for sauce" vs.
+"for topping" when the same ingredient appears twice) belong on the
+junction table, not on \texttt{ingredients} or \texttt{recipes}, since
+they are properties of the relationship, not of either entity alone.
+
+\subsection{FOREIGN KEY constraints}
+
+\begin{lstlisting}[language=SQL]
+FOREIGN KEY (recipe_id) REFERENCES recipes(id)
+\end{lstlisting}
+
+A constraint telling the database that values in \texttt{recipe\_id} must
+match an existing \texttt{id} in \texttt{recipes}. This prevents inserting
+rows that reference a recipe (or ingredient) that doesn't exist ---
+catching a whole class of bugs (e.g.\ a mistyped ID) automatically rather
+than relying on the programmer to remember to check.
+
+\textbf{Important SQLite-specific gotcha:} foreign key enforcement is
+\emph{off by default} in SQLite, for backward compatibility with older
+programs written before the feature existed. It must be explicitly turned
+on per connection:
+\begin{lstlisting}[language=Python]
+conn.execute("PRAGMA foreign_keys = ON")
+\end{lstlisting}
+This is not a permanent setting stored in the database file --- it must be
+re-enabled every time a new connection is opened. With enforcement on,
+deleting a row that other rows still reference (e.g.\ deleting a recipe
+that still has \texttt{recipe\_ingredients} rows pointing to it) will be
+rejected unless those dependent rows are deleted first (or the constraint
+is defined with \texttt{ON DELETE CASCADE}, not currently used here).
+
+\subsection{Boolean values in SQLite}
+
+SQLite has no dedicated boolean storage type --- only \texttt{INTEGER},
+\texttt{REAL}, \texttt{TEXT}, \texttt{BLOB}, and \texttt{NULL}. The
+convention is to represent booleans as \texttt{INTEGER}, using \texttt{0}
+(false) and \texttt{1} (true), as done with \texttt{is\_main} above.
+
 % New entries go below this line, in reverse-chronological or chapter order
 % as the project grows.
+
+\section{Python + sqlite3}
+
+\subsection{The five-step model}
+
+Every basic interaction between a Python script and a SQLite database
+file follows the same shape:
+
+\begin{enumerate}
+\item \textbf{Connect} --- open (or create) a database file:
+\texttt{conn = sqlite3.connect("path/to/file.db")}
+\item \textbf{Cursor} --- get an object that sends commands and holds
+results: \texttt{cur = conn.cursor()}
+\item \textbf{Execute} --- send a SQL command through the cursor:
+\texttt{cur.execute("...")}
+\item \textbf{Commit} --- save changes to disk (not automatic!):
+\texttt{conn.commit()}
+\item \textbf{Close} --- release the connection: \texttt{conn.close()}
+\end{enumerate}
+
+\subsection{Connection vs.\ cursor}
+
+\texttt{conn} is akin to an open channel/handle to the database file ---
+comparable to a file handle from \texttt{fopen}/\texttt{fclose} in C, in
+that it represents an open resource that must eventually be closed, though
+unlike raw file I/O, all interaction happens through SQL commands rather
+than reading/writing bytes directly. Opening a connection does not load
+any data into Python memory.
+
+\texttt{cur} (the cursor) is the object that actually sends commands
+(\texttt{cur.execute(...)}) and --- critically --- temporarily holds
+\emph{results} after a query runs, retrievable via \texttt{cur.fetchone()}
+(one row) or \texttt{cur.fetchall()} (all rows). Multiple cursors can
+exist on one connection, each tracking its own position in a separate set
+of results; the connection itself only represents whether a channel to
+the file is open at all.
+
+\subsection{Triple-quoted strings for SQL}
+
+\begin{lstlisting}[language=Python]
+cur.execute("""
+    CREATE TABLE IF NOT EXISTS ingredients (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE
+    )
+""")
+\end{lstlisting}
+
+\texttt{"""..."""} defines a multi-line Python string. SQL itself does not
+care about whitespace or line breaks --- this is purely for human
+readability, letting SQL be formatted one column per line rather than
+crammed onto a single line, which becomes valuable as tables grow.
+
+\subsection{IF NOT EXISTS}
+
+\texttt{CREATE TABLE IF NOT EXISTS ...} allows a setup script to be
+re-run safely: if the table already exists, the statement is silently
+skipped instead of raising an error.
+
+\subsection{sqlite\_master}
+
+A special table SQLite maintains automatically in every database file,
+listing all tables (and other structures) it contains --- akin to a
+built-in table of contents. Useful purely as a diagnostic check:
+
+\begin{lstlisting}[language=Python]
+cur.execute("SELECT name FROM sqlite_master WHERE type='table'")
+print(cur.fetchall())
+\end{lstlisting}
+
+\subsection{Python linters do not check embedded SQL}
+
+A linter (e.g.\ via the VS Code Python extension / Pylance) flags Python
+syntax errors (unclosed quotes, bad indentation, etc.) as you type. It has
+no awareness that a Python string may contain SQL, so a typo inside SQL
+text (e.g.\ \texttt{nam} instead of \texttt{name}) will \emph{not} be
+flagged --- it is a perfectly valid Python string either way. Catching
+this class of error relies on running the script and reading errors, or
+cross-checking the resulting schema visually (e.g.\ in DB Browser for
+SQLite).
 
 \section{VS Code Basics}
 
 \subsection{Command Palette}
+
 \texttt{Ctrl+Shift+P} opens the Command Palette --- the entry point to
 almost every VS Code feature (cloning repos, opening settings, running
 extension commands, etc.). Type keywords to search rather than hunting
 through menus.
 
 \subsection{Workspace Trust / Restricted Mode}
+
 VS Code opens unfamiliar folders in a safety-limited "Restricted Mode" by
 default, disabling some functionality until you explicitly trust the
 folder (\texttt{Workspaces: Manage Workspace Trust} in the Command Palette,
 or the banner prompt). Safe to trust folders you created/control yourself.
 
 \subsection{Key chords}
+
 Some shortcuts require two keys in sequence (a "chord"), e.g. \texttt{Ctrl+K}
 then \texttt{Ctrl+O}. If VS Code seems stuck waiting for a second key,
 press \texttt{Escape} to cancel it. Keyboard layout affects which physical
@@ -89,15 +256,26 @@ key maps to a given shortcut (e.g. backtick vs.\ \texttt{ñ} on Spanish
 layouts).
 
 \subsection{settings.json}
+
 User settings live in a single JSON file (\texttt{Preferences: Open User
 Settings (JSON)}). It must be valid JSON: one outer \texttt{\{\}} object,
 commas between entries, no duplicate top-level objects. An invalid file is
 silently ignored rather than erroring loudly --- always double check
 structure after edits.
 
+\subsection{Inline suggestions vs.\ Tab-to-indent}
+
+VS Code's inline code suggestions (ghost text) also use \texttt{Tab} to
+accept, which can conflict with using \texttt{Tab} to indent when no
+suggestion is showing. Pressing \texttt{Esc} first dismisses the
+suggestion, after which \texttt{Tab} behaves as normal indentation. The
+feature can also be disabled entirely via
+\texttt{editor.inlineSuggest.enabled} in Settings.
+
 \section{Git Fundamentals}
 
 \subsection{The core model}
+
 \begin{center}
 \begin{tabular}{ll}
 Working directory & files as they currently exist on disk \\
@@ -113,57 +291,76 @@ Flow: edit files $\rightarrow$ \texttt{git add} (stage) $\rightarrow$
 automatically between them.
 
 \subsection{Key commands learned}
+
 \begin{itemize}
-    \item \texttt{git status} --- show what's changed, staged, or untracked.
-    \item \texttt{git add <file>} --- stage specific files (preferred over
-        \texttt{git add .}, which stages everything indiscriminately ---
-        being explicit is a professional habit worth building early).
-    \item \texttt{git commit -m "message"} --- commit staged changes with a
-        message in the imperative mood (e.g.\ \emph{"Add X"}, not
-        \emph{"Added X"} or \emph{"stuff"}).
-    \item \texttt{git push} --- upload local commits to GitHub.
+\item \texttt{git status} --- show what's changed, staged, or untracked.
+\item \texttt{git add <file>} --- stage specific files (preferred over
+\texttt{git add .}, which stages everything indiscriminately ---
+being explicit is a professional habit worth building early).
+\item \texttt{git commit -m "message"} --- commit staged changes with a
+message in the imperative mood (e.g.\ \emph{"Add X"}, not
+\emph{"Added X"} or \emph{"stuff"}).
+\item \texttt{git push} --- upload local commits to GitHub.
 \end{itemize}
 
+\subsection{Reading git status carefully}
+
+\texttt{"nothing to commit, working tree clean"} only means there are no
+\emph{new, unstaged local changes} --- it does \emph{not} mean everything
+has been pushed to GitHub. The line \emph{above} it distinguishes the two
+states: \texttt{"up to date with 'origin/main'"} (synced with GitHub) vs.\
+\texttt{"ahead of 'origin/main' by N commit(s)"} (committed locally, but
+not yet pushed).
+
 \subsection{.gitignore}
+
 A file listing patterns Git should never track (e.g.\ \texttt{build/},
-\texttt{*.aux}, \texttt{*.log}). Prevents committing regeneratable build
-artifacts, keeping repo history clean. Does \emph{not} delete or hide
-files locally --- only affects what Git tracks/pushes.
+\texttt{*.aux}, \texttt{*.log}, \texttt{data/*.db}). Prevents committing
+regeneratable build artifacts or generated data files, keeping repo
+history clean. Does \emph{not} delete or hide files locally --- only
+affects what Git tracks/pushes. Git does not track empty folders at all;
+a folder is only implicitly "known" to Git once it contains a tracked
+file.
+
+\subsection{git mv}
+
+Moving/renaming a tracked file with plain file-explorer drag-and-drop
+looks to Git like an unrelated delete + create, losing history continuity.
+\texttt{git mv old\_path new\_path} performs the move on disk \emph{and}
+stages it as an explicit rename in one step, preserving traceable history
+(e.g.\ via \texttt{git log --follow}). Not needed for files that are newly
+created directly in their final location --- only relevant when
+relocating a file that is already tracked.
 
 \subsection{LF vs.\ CRLF line endings}
+
 Unix/Mac use \texttt{LF} for line endings, Windows uses \texttt{CRLF}.
 Git on Windows may warn about converting between them --- harmless for
 plain text files; can be standardized later via a \texttt{.gitattributes}
 file if collaborating across platforms.
 
-\section{LaTeX Toolchain on Windows}
+\section{Project Structure \& Industry Practice}
 
-\subsection{MiKTeX and pdflatex}
-MiKTeX is a LaTeX distribution (the actual compiler) for Windows;
-\texttt{pdflatex} is the command that compiles a \texttt{.tex} file into a
-PDF. Check availability with \texttt{pdflatex --version} in a terminal.
+\subsection{Separating code from data}
 
-\subsection{LaTeX Workshop extension}
-A VS Code extension providing an in-editor build button and a live,
-Overleaf-style PDF preview pane, avoiding the need for a separate PDF
-viewer or an external service.
+Convention: commit \emph{code} that creates/manages data (e.g.\
+\texttt{src/db\_setup.py}), not the data itself (e.g.\
+\texttt{data/groceries.db}, which is gitignored). Reasoning: generated
+database files are binary, change on every run, and produce meaningless
+diffs; anyone cloning the repo should be able to re-run the setup script
+and regenerate their own copy of the data. This also mirrors standard
+practice in fields like quantitative finance, where codebases strictly
+separate version-controlled logic/strategies from market data or backtest
+output (often stored separately, e.g.\ databases or dedicated data
+stores), with heavy emphasis on reproducibility --- anyone should be able
+to rerun the pipeline and regenerate the data.
 
-\subsection{latexmk vs.\ plain pdflatex}
-The default build tool, \texttt{latexmk}, is a Perl script and needs Perl
-installed. An alternative is configuring a custom recipe that calls
-\texttt{pdflatex} directly, avoiding the Perl dependency --- reasonable
-when a document doesn't need \texttt{latexmk}'s extra features (like
-auto-detecting multiple compile passes for bibliographies).
+\subsection{Folder organization}
 
-\subsection{Redirecting build output}
-Two settings are needed together to keep build artifacts out of the repo
-root:
-\begin{itemize}
-    \item \texttt{latex-workshop.latex.outDir} --- tells the extension
-        where output should go.
-    \item \texttt{-output-directory=\%OUTDIR\%} as a \texttt{pdflatex} CLI
-        argument --- tells the compiler itself where to write output.
-\end{itemize}
-Both are required; setting only one leaves files in the root.
+Splitting code into a \texttt{src/} folder (vs.\ leaving everything in the
+repo root) is purely organizational --- no functional difference to
+Python or Git --- but is good practice as a project grows beyond a
+handful of files, to avoid the root becoming a cluttered mix of unrelated
+file types.
 
 \end{document}
